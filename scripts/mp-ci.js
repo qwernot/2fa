@@ -40,20 +40,29 @@ async function main() {
   // 0. 若本地运行着 Clash/Mihomo，自动确保直连规则模式，防止微信服务器国内连接被中断
   try {
     const http = require('http');
-    await new Promise((resolve) => {
-      const req = http.request({
-        socketPath: '/tmp/verge/verge-mihomo.sock',
-        path: '/configs',
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' }
-      }, (res) => {
-        resolve();
-      });
-      req.on('error', () => resolve());
-      req.write(JSON.stringify({ mode: 'rule' }));
-      req.end();
-      setTimeout(resolve, 300);
-    });
+    const socketCandidates = [
+      '/run/clash-verge-service/users/1000/verge-mihomo.sock',
+      '/tmp/verge/verge-mihomo.sock'
+    ];
+    for (const sock of socketCandidates) {
+      if (fs.existsSync(sock)) {
+        await new Promise((resolve) => {
+          const req = http.request({
+            socketPath: sock,
+            path: '/configs',
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' }
+          }, (res) => {
+            resolve();
+          });
+          req.on('error', () => resolve());
+          req.write(JSON.stringify({ mode: 'rule' }));
+          req.end();
+          setTimeout(resolve, 300);
+        });
+        break;
+      }
+    }
   } catch (e) {}
 
   // 1. 自动寻找项目根目录下的 private.*.key 文件
