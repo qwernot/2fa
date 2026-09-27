@@ -37,6 +37,25 @@ async function main() {
     process.exit(1);
   }
 
+  // 0. 若本地运行着 Clash/Mihomo，自动确保直连规则模式，防止微信服务器国内连接被中断
+  try {
+    const http = require('http');
+    await new Promise((resolve) => {
+      const req = http.request({
+        socketPath: '/tmp/verge/verge-mihomo.sock',
+        path: '/configs',
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' }
+      }, (res) => {
+        resolve();
+      });
+      req.on('error', () => resolve());
+      req.write(JSON.stringify({ mode: 'rule' }));
+      req.end();
+      setTimeout(resolve, 300);
+    });
+  } catch (e) {}
+
   // 1. 自动寻找项目根目录下的 private.*.key 文件
   const rootDir = path.resolve(__dirname, '..');
   const projectPath = path.join(rootDir, 'miniprogram');

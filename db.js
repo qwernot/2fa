@@ -87,6 +87,28 @@ function createUser(username, password) {
   return { id: user.id, username: user.username };
 }
 
+function findUserByOpenid(openid) {
+  if (!openid) return null;
+  return db.users.find(u => u.openid === openid) || null;
+}
+
+function findOrCreateWechatUser(openid) {
+  if (!openid) throw new Error('OpenID 不能为空');
+  let user = findUserByOpenid(openid);
+  if (!user) {
+    const shortId = openid.slice(-6);
+    user = {
+      id: 'u_wx_' + crypto.randomBytes(6).toString('hex'),
+      username: `微信用户_${shortId}`,
+      openid,
+      createdAt: Date.now()
+    };
+    db.users.push(user);
+    saveDB();
+  }
+  return { id: user.id, username: user.username, openid: user.openid };
+}
+
 // Session 操作
 function createSession(userId) {
   const token = crypto.randomBytes(32).toString('hex');
@@ -187,10 +209,29 @@ function batchImportAccounts(userId, list) {
   return count;
 }
 
+function ensureTestAccount() {
+  if (!findUserByUsername('test')) {
+    const testUser = createUser('test', 'test');
+    addAccount(testUser.id, {
+      name: 'GitHub (Developer)',
+      issuer: 'GitHub',
+      secret: 'JBSWY3DPEHPK3PXP'
+    });
+    addAccount(testUser.id, {
+      name: 'Google Workspace',
+      issuer: 'Google',
+      secret: 'HXDMVGJ56XTRI8WB'
+    });
+  }
+}
+
 initDB();
+ensureTestAccount();
 
 module.exports = {
   findUserByUsername,
+  findUserByOpenid,
+  findOrCreateWechatUser,
   verifyPassword,
   createUser,
   createSession,

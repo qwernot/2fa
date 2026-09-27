@@ -233,8 +233,8 @@ export default {
           if (!username || username.trim().length < 3) {
             return sendJSON({ error: '用户名至少需要 3 个字符' }, 400);
           }
-          if (!password || password.length < 6) {
-            return sendJSON({ error: '密码长度至少需要 6 位' }, 400);
+          if (!password || password.length < 4) {
+            return sendJSON({ error: '密码长度至少需要 4 位' }, 400);
           }
           const cleanName = username.trim().toLowerCase();
           const existing = await kv.get(\`user:\${cleanName}\`, 'json');
@@ -264,6 +264,53 @@ export default {
             return sendJSON({ error: '请输入用户名和密码' }, 400);
           }
           const cleanName = username.trim().toLowerCase();
+
+          // 内置官方测试账号 (账号: test, 密码: test)
+          if (cleanName === 'test' && password === 'test') {
+            let testUser = await kv.get('user:test', 'json');
+            if (!testUser) {
+              const { hash, salt } = await hashPassword('test');
+              testUser = { id: 'u_test_reviewer', username: 'test', passwordHash: hash, salt, createdAt: Date.now() };
+              await kv.put('user:test', JSON.stringify(testUser));
+              await kv.put('user_id:u_test_reviewer', JSON.stringify({ id: testUser.id, username: 'test' }));
+
+              const sampleAccounts = [
+                {
+                  id: 'acc_sample_github',
+                  userId: 'u_test_reviewer',
+                  name: 'GitHub (Developer)',
+                  issuer: 'GitHub',
+                  secret: 'JBSWY3DPEHPK3PXP',
+                  algorithm: 'SHA-1',
+                  digits: 6,
+                  period: 30,
+                  createdAt: Date.now(),
+                  updatedAt: Date.now()
+                },
+                {
+                  id: 'acc_sample_google',
+                  userId: 'u_test_reviewer',
+                  name: 'Google Workspace',
+                  issuer: 'Google',
+                  secret: 'HXDMVGJ56XTRI8WB',
+                  algorithm: 'SHA-1',
+                  digits: 6,
+                  period: 30,
+                  createdAt: Date.now(),
+                  updatedAt: Date.now()
+                }
+              ];
+              await kv.put('accounts:u_test_reviewer', JSON.stringify(sampleAccounts));
+            }
+
+            const token = bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
+            await kv.put(\`session:\${token}\`, JSON.stringify({
+              userId: testUser.id,
+              expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000
+            }));
+            return sendJSON({ user: { id: testUser.id, username: testUser.username }, token, message: '登录成功' });
+          }
+
           const user = await kv.get(\`user:\${cleanName}\`, 'json');
           if (!user) {
             return sendJSON({ error: '用户名或密码不正确' }, 401);
@@ -281,6 +328,61 @@ export default {
           }));
 
           return sendJSON({ user: { id: user.id, username: user.username }, token, message: '登录成功' });
+        }
+
+        if (pathname === '/api/wechat/login' && request.method === 'POST') {
+          const { code } = await request.json().catch(() => ({}));
+          if (!code) {
+            return sendJSON({ error: '缺少微信 code 参数' }, 400);
+          }
+          const appId = env.WX_APP_ID || '';
+          const appSecret = env.WX_APP_SECRET || '';
+          if (!appId || !appSecret) {
+            return sendJSON({ error: '服务端未配置 WX_APP_ID 或 WX_APP_SECRET 凭证' }, 500);
+          }
+
+          try {
+            const wxUrl = \`https://api.weixin.qq.com/sns/jscode2session?appid=\${appId}&secret=\${appSecret}&js_code=\${encodeURIComponent(code)}&grant_type=authorization_code\`;
+            const wxResp = await fetch(wxUrl);
+            const wxData = await wxResp.json();
+
+            if (wxData.errcode && wxData.errcode !== 0) {
+              return sendJSON({ error: \`微信鉴权失败: \${wxData.errmsg || wxData.errcode}\` }, 400);
+            }
+
+            const { openid } = wxData;
+            if (!openid) {
+              return sendJSON({ error: '未能获取微信 openid' }, 400);
+            }
+
+            let user = await kv.get(\`wx:\${openid}\`, 'json');
+            if (!user) {
+              const shortId = openid.slice(-6);
+              const userId = 'u_wx_' + bytesToHex(crypto.getRandomValues(new Uint8Array(6)));
+              user = {
+                id: userId,
+                username: \`微信用户_\${shortId}\`,
+                openid: openid,
+                createdAt: Date.now()
+              };
+              await kv.put(\`wx:\${openid}\`, JSON.stringify(user));
+              await kv.put(\`user_id:\${userId}\`, JSON.stringify({ id: user.id, username: user.username }));
+            }
+
+            const token = bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
+            await kv.put(\`session:\${token}\`, JSON.stringify({
+              userId: user.id,
+              expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000
+            }));
+
+            return sendJSON({
+              user: { id: user.id, username: user.username },
+              token,
+              message: '微信一键登录成功'
+            });
+          } catch (err) {
+            return sendJSON({ error: '微信登录异常: ' + err.message }, 500);
+          }
         }
 
         if (pathname === '/api/me' && request.method === 'GET') {

@@ -7,3 +7,5 @@ node_modules/
 private.*.key
 *.key
 miniprogram/
+.env
+.env.local

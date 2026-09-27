@@ -1063,7 +1063,11 @@ main {
 
 .search-input {
   width: 100%;
-  padding: 0.6rem 0.95rem 0.6rem 2.3rem;
+  height: 44px;
+  min-height: 44px;
+  line-height: 44px;
+  padding: 0 0.95rem 0 2.3rem;
+  box-sizing: border-box;
   border-radius: var(--radius-sm);
   border: 1px solid var(--glass-border);
   background: var(--input-bg);
@@ -1306,7 +1310,10 @@ main {
 
 .form-input {
   width: 100%;
-  padding: 0.7rem 0.95rem;
+  height: 48px;
+  min-height: 48px;
+  line-height: 48px;
+  padding: 0 1rem;
   border-radius: var(--radius-sm);
   border: 1px solid var(--glass-border);
   background: var(--input-bg);
@@ -1314,6 +1321,7 @@ main {
   color: var(--text-main);
   font-size: 16px; /* Prevents auto-zoom on iOS */
   outline: none;
+  box-sizing: border-box;
   box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.06);
   transition: all 0.2s ease;
   display: block;

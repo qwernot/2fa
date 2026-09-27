@@ -93,6 +93,14 @@ docker-compose up -d
 
 ---
 
+## 📱 配套微信小程序端 (WeChat Mini Program)
+
+本项目配备独立的官方开源微信小程序客户端，支持苹果液态毛玻璃视觉、纯离线计算与一键云同步：
+- 📂 **小程序开源代码仓库**：[**qwernot/2fa-wx**](https://github.com/qwernot/2fa-wx)
+- 🚀 支持微信免密一键快捷登录，与当前 Web 服务端无感双向同步。
+
+---
+
 ## 📁 项目关键文件
 
 - **`worker.js`**：独立完整的 Cloudflare Worker 脚本（前端静态资源 + API + KV 驱动一体化单文件）。
@@ -100,3 +108,4 @@ docker-compose up -d
 - **`build-worker.js`**：自动打包构建最新 `worker.js` 的脚本。
 - **`index.html`** / **`style.css`** / **`app.js`**：Cosmo 2FA 响应式前端源码。
 - **`server.js`** / **`db.js`**：本地 Node.js 静态文件服务与轻量数据库。
+- **`Dockerfile`** / **`docker-compose.yml`**：多架构 Docker 容器化配置。

@@ -2,6 +2,26 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+
+// 自动加载本地 .env 配置
+const envPath = path.join(__dirname, '.env');
+if (fs.existsSync(envPath)) {
+  try {
+    const envLines = fs.readFileSync(envPath, 'utf8').split('\n');
+    for (const line of envLines) {
+      const trimmed = line.trim();
+      if (trimmed && !trimmed.startsWith('#') && trimmed.includes('=')) {
+        const eqIdx = trimmed.indexOf('=');
+        const k = trimmed.slice(0, eqIdx).trim();
+        const v = trimmed.slice(eqIdx + 1).trim();
+        if (k && !process.env[k]) {
+          process.env[k] = v;
+        }
+      }
+    }
+  } catch (e) {}
+}
+
 const db = require('./db');
 
 const PORT = parseInt(process.env.PORT, 10) || 3000;
@@ -193,8 +213,8 @@ const server = http.createServer(async (req, res) => {
         if (!username || username.trim().length < 3) {
           return sendJSON(res, 400, { error: '用户名至少需要 3 个字符' });
         }
-        if (!password || password.length < 6) {
-          return sendJSON(res, 400, { error: '密码长度至少需要 6 位' });
+        if (!password || password.length < 4) {
+          return sendJSON(res, 400, { error: '密码长度至少需要 4 位' });
         }
         try {
           const user = db.createUser(username, password);
@@ -221,6 +241,46 @@ const server = http.createServer(async (req, res) => {
           token,
           message: '登录成功'
         });
+      }
+
+      // 2.5 微信小程序一键快捷登录
+      if (pathname === '/api/wechat/login' && req.method === 'POST') {
+        const { code } = await parseJSONBody(req);
+        if (!code) {
+          return sendJSON(res, 400, { error: '缺少微信 code 参数' });
+        }
+        const appId = process.env.WX_APP_ID || '';
+        const appSecret = process.env.WX_APP_SECRET || '';
+        if (!appId || !appSecret) {
+          return sendJSON(res, 500, { error: '服务端未配置 WX_APP_ID 或 WX_APP_SECRET 凭证' });
+        }
+
+        try {
+          const wxUrl = `https://api.weixin.qq.com/sns/jscode2session?appid=${appId}&secret=${appSecret}&js_code=${encodeURIComponent(code)}&grant_type=authorization_code`;
+          const wxResp = await fetch(wxUrl);
+          const wxData = await wxResp.json();
+
+          if (wxData.errcode && wxData.errcode !== 0) {
+            return sendJSON(res, 400, { error: `微信登录鉴权失败: ${wxData.errmsg || wxData.errcode}` });
+          }
+
+          const { openid } = wxData;
+          if (!openid) {
+            return sendJSON(res, 400, { error: '未能获取有效的微信 OpenID' });
+          }
+
+          const user = db.findOrCreateWechatUser(openid);
+          const token = db.createSession(user.id);
+
+          return sendJSON(res, 200, {
+            user: { id: user.id, username: user.username },
+            token,
+            message: '微信一键登录成功'
+          });
+        } catch (err) {
+          console.error('WeChat login error:', err);
+          return sendJSON(res, 500, { error: '微信登录服务异常: ' + err.message });
+        }
       }
 
       // 3. 当前登录用户信息

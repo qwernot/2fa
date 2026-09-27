@@ -78,6 +78,18 @@ try {
   assert.strictEqual(list.length, 2, '删除后应剩余 2 个账号');
   console.log('  ✓ 多用户数据隔离与防越权测试通过');
 
+  // 5. 微信一键登录与新用户生成测试
+  console.log('\n[Test 5] 测试微信快捷免密登录与 OpenID 用户绑定...');
+  const fakeOpenid = 'wx_test_openid_' + Date.now();
+  const wxUser1 = db.findOrCreateWechatUser(fakeOpenid);
+  assert(wxUser1.id, '微信用户应自动生成 ID');
+  assert(wxUser1.openid === fakeOpenid, '微信用户 openid 应匹配');
+  assert(wxUser1.username.startsWith('微信用户_'), '自动分配的微信用户名格式应正确');
+
+  const wxUser2 = db.findOrCreateWechatUser(fakeOpenid);
+  assert.strictEqual(wxUser1.id, wxUser2.id, '同一个 openid 再次登录应获取同一用户');
+  console.log('  ✓ 微信一键免密账号系统测试通过');
+
   console.log('\n========================================');
   console.log('🎉 账号系统与云端数据库测试全部通过！');
   console.log('========================================\n');
