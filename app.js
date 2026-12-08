@@ -209,8 +209,169 @@
   const accModalSecret = document.getElementById('accModalSecret');
   const modalTitle = document.getElementById('modalTitle');
 
+  // Liquid Glass 光学透镜与信息弹窗
+  const mainNavTabs = document.getElementById('mainNavTabs');
+  const mainNavLens = document.getElementById('mainNavLens');
+  const authTabsContainer = document.getElementById('authTabsContainer');
+  const authTabsLens = document.getElementById('authTabsLens');
+  const themeIcon = document.getElementById('themeIcon');
+  const infoModal = document.getElementById('infoModal');
+  const infoModalTitle = document.getElementById('infoModalTitle');
+  const infoModalBody = document.getElementById('infoModalBody');
+  const closeInfoModalBtn = document.getElementById('closeInfoModalBtn');
+  const confirmInfoModalBtn = document.getElementById('confirmInfoModalBtn');
+
   // Toast
   const toastContainer = document.getElementById('toastContainer');
+
+  // ==========================================
+  // 3.5 Liquid Glass 光学折射与动态高光引擎
+  // ==========================================
+
+  function formatOtpCode(code) {
+    if (!code) return '------';
+    if (code.length === 6) return `${code.slice(0, 3)} ${code.slice(3)}`;
+    if (code.length === 8) return `${code.slice(0, 4)} ${code.slice(4)}`;
+    return code;
+  }
+
+  function generateSnellDisplacementMap(width, height, borderRadius, rimThickness, ior = 1.52) {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return '';
+
+    const img = ctx.createImageData(width, height);
+    const data = img.data;
+    const hw = width * 0.5;
+    const hh = height * 0.5;
+    const r = Math.min(borderRadius, hw, hh);
+    const invIor = 1 - 1 / ior;
+
+    for (let y = 0; y < height; y++) {
+      const py = y + 0.5 - hh;
+      for (let x = 0; x < width; x++) {
+        const px = x + 0.5 - hw;
+        // Rounded box signed distance field (SDF)
+        const qx = Math.abs(px) - (hw - r);
+        const qy = Math.abs(py) - (hh - r);
+        const ox = Math.max(qx, 0);
+        const oy = Math.max(qy, 0);
+        const outside = Math.hypot(ox, oy);
+        const inside = Math.min(Math.max(qx, qy), 0);
+        const sdf = outside + inside - r; // negative inside shape
+        const distFromEdge = -sdf;
+
+        let dispX = 0;
+        let dispY = 0;
+
+        if (distFromEdge > 0 && distFromEdge < rimThickness) {
+          // Outward gradient normal at bevel
+          let nx = 0;
+          let ny = 0;
+          if (qx > 0 && qy > 0) {
+            const len = Math.hypot(qx, qy) || 1;
+            nx = (px >= 0 ? 1 : -1) * (qx / len);
+            ny = (py >= 0 ? 1 : -1) * (qy / len);
+          } else if (qx > qy) {
+            nx = px >= 0 ? 1 : -1;
+          } else {
+            ny = py >= 0 ? 1 : -1;
+          }
+
+          // Convex glass bevel profile with Snell's law refractive bending
+          const t = 1 - distFromEdge / rimThickness;
+          const strength = Math.pow(t, 2.15) * invIor * 2.4;
+          dispX = nx * strength;
+          dispY = ny * strength;
+        }
+
+        const idx = (y * width + x) * 4;
+        data[idx] = Math.max(0, Math.min(255, Math.round(128 + dispX * 127)));
+        data[idx + 1] = Math.max(0, Math.min(255, Math.round(128 + dispY * 127)));
+        data[idx + 2] = 128;
+        data[idx + 3] = 255;
+      }
+    }
+
+    ctx.putImageData(img, 0, 0);
+    return canvas.toDataURL('image/png');
+  }
+
+  function initLiquidGlassOptics() {
+    try {
+      const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const reducedTransparency = window.matchMedia && window.matchMedia('(prefers-reduced-transparency: reduce)').matches;
+      // Skip SVG displacement on touch/coarse-pointer devices to guarantee ultra-smooth mobile battery & 60fps
+      const isCoarsePointer = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+      if (reducedMotion || reducedTransparency || isCoarsePointer) return;
+
+      // Progressive enhancement: only attach lightweight Snell's law lens map (64x32) to the compact traveling lens
+      const ua = navigator.userAgent || '';
+      const isChromium = /Chrome|Chromium|Edg|OPR|Brave/i.test(ua) && !/Firefox/i.test(ua);
+      const lensMapEl = document.getElementById('lgLensMap');
+      if (isChromium && lensMapEl) {
+        const lensDataUrl = generateSnellDisplacementMap(64, 32, 16, 10, 1.54);
+        if (lensDataUrl) {
+          lensMapEl.setAttribute('href', lensDataUrl);
+          document.documentElement.classList.add('lg-refraction-ready');
+        }
+      }
+    } catch (e) {
+      // Graceful CSS frosted-glass fallback
+    }
+  }
+
+  function initLiquidGlassSpecular() {
+    // Only bind pointer specular tracking on fine-pointer desktop devices
+    if (window.matchMedia && !window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+    let rafId = null;
+    let lastEvent = null;
+
+    document.addEventListener('pointermove', (e) => {
+      lastEvent = e;
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        if (!lastEvent) return;
+        const target = lastEvent.target && lastEvent.target.closest
+          ? lastEvent.target.closest('.ui-card, .saved-account-card, .batch-item-card, .modal-container, .btn')
+          : null;
+        if (!target) return;
+        const rect = target.getBoundingClientRect();
+        const x = lastEvent.clientX - rect.left;
+        const y = lastEvent.clientY - rect.top;
+        target.style.setProperty('--mx', `${x.toFixed(1)}px`);
+        target.style.setProperty('--my', `${y.toFixed(1)}px`);
+      });
+    }, { passive: true });
+  }
+
+  function moveGlassLens(lensEl, containerEl, activeBtn, animate = true) {
+    if (!lensEl || !containerEl || !activeBtn) return;
+    const offsetLeft = activeBtn.offsetLeft - 4;
+    const width = activeBtn.offsetWidth;
+    if (width <= 0) return;
+
+    if (!animate) {
+      lensEl.style.transition = 'none';
+    }
+    lensEl.style.width = `${width}px`;
+    lensEl.style.transform = `translate3d(${offsetLeft}px, 0, 0)`;
+    lensEl.classList.add('ready');
+
+    if (!animate) {
+      lensEl.getBoundingClientRect();
+      lensEl.style.transition = '';
+    } else {
+      lensEl.classList.add('is-traveling');
+      clearTimeout(lensEl._travelTimer);
+      lensEl._travelTimer = setTimeout(() => {
+        lensEl.classList.remove('is-traveling');
+      }, 360);
+    }
+  }
 
   // ==========================================
   // 4. 工具函数
@@ -343,7 +504,11 @@
       authTabLogin.classList.remove('active');
       authSubmitBtn.textContent = '注册并登录';
     }
+    const wasOpen = authModal.classList.contains('open');
     authModal.classList.add('open');
+    requestAnimationFrame(() => {
+      moveGlassLens(authTabsLens, authTabsContainer, mode === 'login' ? authTabLogin : authTabRegister, wasOpen);
+    });
     authUsername.focus();
   }
 
@@ -416,19 +581,30 @@
     if (theme === 'dark') {
       document.documentElement.setAttribute('data-theme', 'dark');
       localStorage.setItem('Cosmo 2FA_theme', 'dark');
+      if (themeIcon) {
+        themeIcon.innerHTML = `
+          <circle cx="12" cy="12" r="4"></circle>
+          <path d="M12 2v2"></path><path d="M12 20v2"></path>
+          <path d="m4.93 4.93 1.41 1.41"></path><path d="m17.66 17.66 1.41 1.41"></path>
+          <path d="M2 12h2"></path><path d="M20 12h2"></path>
+          <path d="m6.34 17.66-1.41 1.41"></path><path d="m19.07 4.93-1.41 1.41"></path>`;
+      }
     } else {
       document.documentElement.removeAttribute('data-theme');
       localStorage.setItem('Cosmo 2FA_theme', 'light');
+      if (themeIcon) {
+        themeIcon.innerHTML = `<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>`;
+      }
     }
   }
 
   themeToggleBtn.addEventListener('click', () => {
     const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
     setTheme(isDark ? 'light' : 'dark');
-    showToast(isDark ? '已切换为浅色模式' : '已切换为深色模式');
+    showToast(isDark ? '已切换为白天浅色玻璃' : '已切换为夜间深色玻璃');
   });
 
-  // 导航切换
+  // 导航切换 (GlassTabs 物理透镜滑动)
   const tabs = [
     { btn: tabQuickBtn, sec: sectionQuick },
     { btn: tabBatchBtn, sec: sectionBatch },
@@ -443,11 +619,21 @@
       });
       tab.btn.classList.add('active');
       tab.sec.style.display = 'block';
+      moveGlassLens(mainNavLens, mainNavTabs, tab.btn, true);
 
       if (tab.sec === sectionMy2fa && currentUser) {
         loadUserAccounts();
       }
     });
+  });
+
+  window.addEventListener('resize', () => {
+    const activeMain = mainNavTabs && mainNavTabs.querySelector('.nav-btn.active');
+    if (activeMain) moveGlassLens(mainNavLens, mainNavTabs, activeMain, false);
+    if (authModal.classList.contains('open')) {
+      const activeAuth = authTabsContainer && authTabsContainer.querySelector('.auth-tab-btn.active');
+      if (activeAuth) moveGlassLens(authTabsLens, authTabsContainer, activeAuth, false);
+    }
   });
 
   // ==========================================
@@ -586,9 +772,12 @@
     if (!codeNumber.textContent) return;
     const cleanCode = codeNumber.textContent.replace(/\s+/g, '');
     copyText(cleanCode, `验证码 ${cleanCode} 已复制！`);
-    copyBtnText.textContent = '已复制！';
-    setTimeout(() => {
+    copyBtnText.textContent = '已复制 ✓';
+    copyCodeBtn.classList.add('is-merged');
+    clearTimeout(copyCodeBtn._mergeTimer);
+    copyCodeBtn._mergeTimer = setTimeout(() => {
       copyBtnText.textContent = '复制验证码';
+      copyCodeBtn.classList.remove('is-merged');
     }, 1500);
   }
 
@@ -746,13 +935,13 @@
   async function updateBatchCodes() {
     if (!batchConfigs.length) return;
     const now = Date.now();
-    const period = 30;
-    const remaining = period - (Math.floor(now / 1000) % period);
 
     for (const item of batchConfigs) {
       try {
+        const period = item.config.period || 30;
+        const remaining = period - (Math.floor(now / 1000) % period);
         const code = await generateTOTP(item.config.secret, {
-          period: item.config.period,
+          period,
           digits: item.config.digits,
           algorithm: item.config.algorithm,
           timestamp: now
@@ -762,7 +951,7 @@
         const codeEl = document.getElementById(`batch_code_${item.id}`);
         const cdEl = document.getElementById(`batch_cd_${item.id}`);
         if (codeEl) {
-          codeEl.textContent = code.length === 6 ? `${code.slice(0, 3)} ${code.slice(3)}` : code;
+          codeEl.textContent = formatOtpCode(code);
         }
         if (cdEl) {
           cdEl.textContent = `${remaining}s`;
@@ -864,22 +1053,22 @@
 
   async function updateMy2faLiveCodes() {
     const now = Date.now();
-    const period = 30;
-    const remaining = period - (Math.floor(now / 1000) % period);
 
     for (const acc of savedAccounts) {
       try {
+        const period = acc.period || 30;
+        const remaining = period - (Math.floor(now / 1000) % period);
         const code = await generateTOTP(acc.secret, {
-          period: acc.period || 30,
+          period,
           digits: acc.digits || 6,
           algorithm: acc.algorithm || 'SHA-1',
           timestamp: now
         });
         const nextCode = await generateTOTP(acc.secret, {
-          period: acc.period || 30,
+          period,
           digits: acc.digits || 6,
           algorithm: acc.algorithm || 'SHA-1',
-          timestamp: now + (acc.period || 30) * 1000
+          timestamp: now + period * 1000
         });
         acc._code = code;
         acc._nextCode = nextCode;
@@ -888,14 +1077,14 @@
         const cdEl = document.getElementById(`acc_cd_${acc.id}`);
         const nextEl = document.getElementById(`acc_next_${acc.id}`);
         if (codeEl) {
-          codeEl.textContent = `${code.slice(0, 3)} ${code.slice(3)}`;
+          codeEl.textContent = formatOtpCode(code);
         }
         if (cdEl) {
           cdEl.textContent = `${remaining}s`;
           cdEl.style.color = remaining <= 5 ? 'var(--danger)' : 'var(--text-muted)';
         }
         if (nextEl) {
-          nextEl.textContent = `下轮: ${nextCode.slice(0,3)} ${nextCode.slice(3)}`;
+          nextEl.textContent = `下轮: ${formatOtpCode(nextCode)}`;
         }
       } catch (err) {
         console.error(err);
@@ -1187,12 +1376,55 @@
     reader.readAsText(file);
   });
 
+  function openInfoModal(title, items) {
+    if (!infoModal) return;
+    infoModalTitle.textContent = title;
+    infoModalBody.innerHTML = items.map(item => `
+      <div class="info-modal-item">
+        <strong>${escapeHtml(item.heading)}</strong>
+        <div>${escapeHtml(item.desc)}</div>
+      </div>
+    `).join('');
+    infoModal.classList.add('open');
+  }
+
+  function closeInfoModal() {
+    if (infoModal) infoModal.classList.remove('open');
+  }
+
+  closeInfoModalBtn?.addEventListener('click', closeInfoModal);
+  confirmInfoModalBtn?.addEventListener('click', closeInfoModal);
+
+  // 点击遮罩或按 ESC 关闭任意 Liquid Glass 弹窗
+  [authModal, accountModal, infoModal].forEach(modal => {
+    modal?.addEventListener('click', (e) => {
+      if (e.target === modal) modal.classList.remove('open');
+    });
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closeAuthModal();
+      closeModal();
+      closeInfoModal();
+    }
+  });
+
   document.getElementById('helpModalLink')?.addEventListener('click', () => {
-    alert('【Cosmo 2FA 使用说明】\n\n1. 登录云端保存：点击右上角「登录 / 注册」，注册专属账号后，在「我的 2FA」中添加的账号将永久安全保存在云端数据库，换电脑换手机登录即刻同步！\n2. 快捷取码：免登录临时即开即用，输入密钥或按 Ctrl+V 粘贴二维码图片即可秒出验证码。\n3. 下一轮预告：实时展示下轮验证码，避免倒计时临期输入失效。\n4. 公开 URL 取码：可通过 /otp/你的密钥 随时在浏览器中查看验证码。');
+    openInfoModal('Cosmo 2FA 使用说明', [
+      { heading: '1. 登录云端同步', desc: '点击右上角「登录 / 注册」，在「我的 2FA」中添加的密钥将安全绑定到您的账户，跨电脑与手机实时同步。' },
+      { heading: '2. 快捷取码与二维码识别', desc: '免登录即开即用，支持直接输入 Base32 密钥、粘贴 otpauth:// 链接、拖拽或 Ctrl+V 粘贴二维码截图。' },
+      { heading: '3. 下一轮预告', desc: '倒计时旁同步预览下一周期验证码，避免临期输入失效。' },
+      { heading: '4. 公开 URL 取码', desc: '可通过 /otp/你的密钥 直接在浏览器或 API 中查看实时动态验证码。' }
+    ]);
   });
 
   document.getElementById('privacyLink')?.addEventListener('click', () => {
-    alert('【安全与隐私保障】\n\n1. 密码安全：用户密码采用业界标准的 PBKDF2-SHA512 + 随机盐哈希加密存储。\n2. 多用户隔离：每个用户只能访问和管理属于自己的 2FA 账号列表。\n3. 本地计算：TOTP 验证码在您的浏览器本地毫秒级生成。');
+    openInfoModal('安全与隐私保障', [
+      { heading: 'PBKDF2 高强度密码哈希', desc: '用户密码采用随机盐 + PBKDF2 高迭代哈希加密存储，绝不明文留存。' },
+      { heading: '严格的多用户数据隔离', desc: '每个账户仅能访问和管理属于自己的 2FA 密钥库。' },
+      { heading: '端侧 Web Crypto 本地运算', desc: 'TOTP 验证码在您的浏览器本地通过原生 Web Crypto API 毫秒级生成。' }
+    ]);
   });
 
   // ==========================================
@@ -1200,6 +1432,11 @@
   // ==========================================
 
   initTheme();
+  initLiquidGlassOptics();
+  initLiquidGlassSpecular();
+  requestAnimationFrame(() => {
+    moveGlassLens(mainNavLens, mainNavTabs, tabQuickBtn, false);
+  });
   checkUserSession();
 
   my2faTimer = setInterval(() => {

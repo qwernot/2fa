@@ -7,9 +7,21 @@
   <meta name="description" content="Cosmo 2FA 在线二步验证工具，支持登录账号云端同步保存、免登录快捷取码、批量取码、二维码解析与多账号安全管理。" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22currentColor%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22><path d=%22M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z%22/><circle cx=%2216.5%22 cy=%227.5%22 r=%22.5%22 fill=%22currentColor%22/></svg>">
   <link rel="stylesheet" href="style.css" />
+</head>
 <body>
-  <!-- Apple Frosted Glass Ambient Mesh Background -->
+  <!-- SVG Optical Refraction Filter (Lightweight lens-only Snell's Law map populated by app.js) -->
+  <svg id="liquidGlassFilters" class="lg-svg-defs" aria-hidden="true" width="0" height="0" style="position:fixed;width:0;height:0;pointer-events:none;">
+    <defs>
+      <filter id="lg-refract-lens" x="-6%" y="-6%" width="112%" height="112%" color-interpolation-filters="sRGB">
+        <feImage id="lgLensMap" href="" x="0" y="0" width="100%" height="100%" preserveAspectRatio="none" result="dispMap" />
+        <feDisplacementMap in="SourceGraphic" in2="dispMap" scale="14" xChannelSelector="R" yChannelSelector="G" />
+      </filter>
+    </defs>
+  </svg>
+
+  <!-- Apple Liquid Glass Optical Ambient Mesh Background (Zero-blur GPU-free radial gradients) -->
   <div class="apple-glass-bg" aria-hidden="true">
+    <div class="glass-mesh-grid"></div>
     <div class="glass-orb glass-orb-1"></div>
     <div class="glass-orb glass-orb-2"></div>
     <div class="glass-orb glass-orb-3"></div>
@@ -76,8 +88,9 @@
         </div>
       </div>
 
-      <!-- 导航切换 Tabs (桌面端居中显示，手机端全宽分段胶囊) -->
-      <nav class="nav-tabs" aria-label="主功能切换">
+      <!-- 导航切换 Tabs (GlassTabs · 物理透镜滑动) -->
+      <nav class="nav-tabs" id="mainNavTabs" aria-label="主功能切换">
+        <div class="glass-lens-indicator" id="mainNavLens" aria-hidden="true"></div>
         <button class="nav-btn active" id="tabQuickBtn" data-target="quick">
           <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
@@ -452,20 +465,21 @@
         </button>
       </div>
 
-      <!-- Auth Tabs: 登录 / 注册 -->
-      <div class="auth-tabs" style="display: flex; border-bottom: 1px solid var(--border-color); margin-bottom: 1.25rem;">
-        <button class="auth-tab-btn active" id="authTabLogin" type="button" style="flex: 1; padding: 0.6rem; border: none; background: transparent; font-weight: 600; cursor: pointer; border-bottom: 2px solid var(--primary); color: var(--text-main);">登录</button>
-        <button class="auth-tab-btn" id="authTabRegister" type="button" style="flex: 1; padding: 0.6rem; border: none; background: transparent; font-weight: 500; cursor: pointer; color: var(--text-muted);">注册新账号</button>
+      <!-- Auth Tabs: 登录 / 注册 (GlassTabs 透镜滑动) -->
+      <div class="auth-tabs" id="authTabsContainer">
+        <div class="glass-lens-indicator" id="authTabsLens" aria-hidden="true"></div>
+        <button class="auth-tab-btn active" id="authTabLogin" type="button">登录</button>
+        <button class="auth-tab-btn" id="authTabRegister" type="button">注册新账号</button>
       </div>
 
       <form id="authForm">
         <div class="form-group">
           <label class="form-label" for="authUsername">用户名 / 邮箱</label>
-          <input type="text" class="form-input" id="authUsername" placeholder="请输入用户名" required autocomplete="username" />
+          <input type="text" class="form-input" id="authUsername" placeholder="请输入用户名（至少 3 位）" required autocomplete="username" />
         </div>
 
         <div class="form-group">
-          <label class="form-label" for="authPassword">密码 (至少 6 位)</label>
+          <label class="form-label" for="authPassword">密码 (至少 4 位)</label>
           <input type="password" class="form-input" id="authPassword" placeholder="请输入密码" required autocomplete="current-password" />
         </div>
 
@@ -512,6 +526,25 @@
           <button type="submit" class="btn btn-primary" id="saveAccountBtn">保存到云端账号库</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Info / Help / Privacy Liquid Glass Sheet Modal -->
+  <div class="modal-overlay" id="infoModal">
+    <div class="modal-container" style="max-width: 480px;">
+      <div class="modal-header">
+        <h3 class="modal-title" id="infoModalTitle">使用说明</h3>
+        <button class="icon-btn" id="closeInfoModalBtn" type="button" aria-label="关闭">
+          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div id="infoModalBody" class="info-modal-body"></div>
+      <div style="display: flex; justify-content: flex-end; margin-top: 1.4rem;">
+        <button type="button" class="btn btn-primary btn-sm" id="confirmInfoModalBtn" style="padding: 0.55rem 1.4rem;">我知道了</button>
+      </div>
     </div>
   </div>
 
